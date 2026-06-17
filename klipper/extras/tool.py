@@ -120,13 +120,14 @@ class Tool:
         self.toolchanger.note_detect_change(self, eventtime)
 
     def _handle_dock_detect(self, eventtime, is_triggered):
-        self.dock_detect_state = toolchanger.DOCK_PRESENT if is_triggered else toolchanger.DOCK_ABSENT
+        self.dock_detect_state = toolchanger.DOCK_ABSENT if is_triggered else toolchanger.DOCK_PRESENT
 
     def get_status(self, eventtime):
         return {**self.params,
                 'name': self.name,
                 'toolchanger': self.toolchanger.name,
                 'detect_state': self.detect_state,
+                'dock_detect_state': self.dock_detect_state,
                 'tool_number': self.tool_number,
                 'extruder': self.extruder_name,
                 'heater': self.heater_name,
