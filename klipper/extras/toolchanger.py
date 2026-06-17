@@ -23,6 +23,9 @@ INDEX_TO_XYZ = 'XYZ'
 DETECT_UNAVAILABLE = "unavailable"
 DETECT_ABSENT = "absent"
 DETECT_PRESENT = "mounted"
+DOCK_UNAVAILABLE = "unavailable"
+DOCK_ABSENT = "not_docked"
+DOCK_PRESENT = "docked"
 
 _FUTURE = 9999999999999999.
 
@@ -143,6 +146,7 @@ class Toolchanger:
         self.active_tool = None
         self.detected_tool = None
         self.has_detection = False
+        self.has_dock_detection = False
         self.tools = {}
         self.tool_numbers = []  # Ordered list of registered tool numbers.
         self.tool_names = []  # Tool names, in the same order as numbers.
@@ -192,11 +196,14 @@ class Toolchanger:
                                     self.cmd_SAVE_TOOL_PARAMETER)
         self.gcode.register_command("VERIFY_TOOL_DETECTED",
                                     self.cmd_VERIFY_TOOL_DETECTED)
+        self.gcode.register_command("VERIFY_TOOL_AT_DOCK",
+                                    self.cmd_VERIFY_TOOL_AT_DOCK)
         self.gcode.register_command("ADJUST_Z_AFTER_TOOL_NOZZLE_HOME",
                                     self.cmd_ADJUST_Z_AFTER_TOOL_NOZZLE_HOME)
         self.fan_switcher = None
         self.tool_probe_endstop = None
-        self.validate_tool_timer = None
+        self.validate_detected_tool_timer = None
+        self.validate_dock_tool_timer = None
 
     def require_fan_switcher(self):
         if not self.fan_switcher:
@@ -257,6 +264,10 @@ class Toolchanger:
         all_detection = all([t.detect_state != DETECT_UNAVAILABLE for t in self.tools.values()])
         if self.has_detection and not all_detection:
             raise self.config.error("Some tools missing detection pin")
+        self.has_dock_detection = any([t.dock_detect_state != DOCK_UNAVAILABLE for t in self.tools.values()])
+        all_dock_detection = all([t.dock_detect_state != DOCK_UNAVAILABLE for t in self.tools.values()])
+        if self.has_dock_detection and not all_dock_detection:
+            raise self.config.error("Some tools missing dock_detection_pin")
         has_probe = any([t.probe is not None for t in self.tools.values()])
         all_probe = all([t.probe is not None for t in self.tools.values()])
         if has_probe and not all_probe:
@@ -578,7 +589,7 @@ class Toolchanger:
             self.process_error(raise_error, message)
 
     def cmd_VERIFY_TOOL_DETECTED(self, gcmd):
-        self._ensure_toolchanger_ready(gcmd)
+        self._ensure_toolchanger_ready(gcmd, "VERIFY_TOOL_DETECTED")
         expected = self.gcmd_tool(gcmd, self.active_tool)
         if not self.has_detection:
             return
@@ -590,15 +601,45 @@ class Toolchanger:
             def timer_handler(reactor_time) :
                 self.validate_detected_tool(expected, respond_info=gcmd.respond_info, raise_error=None)
                 return reactor.NEVER
-            if self.validate_tool_timer:
-                reactor.unregister_timer(self.validate_tool_timer)
-            self.validate_tool_timer = toolhead.register_lookahead_callback(lambda print_time:
-                                                                            reactor.register_timer(timer_handler, reactor.monotonic() + 0.2 + max(0.0, print_time - toolhead.mcu.estimated_print_time(reactor.monotonic())) ))
+            if self.validate_detected_tool_timer:
+                reactor.unregister_timer(self.validate_detected_tool_timer)
+            self.validate_detected_tool_timer = toolhead.register_lookahead_callback(lambda print_time:
+                                                                                     reactor.register_timer(timer_handler, reactor.monotonic() + 0.2 + max(0.0, print_time - toolhead.mcu.estimated_print_time(reactor.monotonic())) ))
         else:
             toolhead.wait_moves()
             # Wait some more to allow tool sensors to update
             reactor.pause(reactor.monotonic() + 0.2)
             self.validate_detected_tool(expected, respond_info=gcmd.respond_info, raise_error=gcmd.error)
+
+    def validate_tool_at_dock(self, expected, raise_error):
+        if expected.dock_detect_state != DOCK_PRESENT:
+            message = "Expected tool %s to be at dock but state is %s" % (expected.name, expected.dock_detect_state)
+            self.process_error(raise_error, message)
+
+    def cmd_VERIFY_TOOL_AT_DOCK(self, gcmd):
+        self._ensure_toolchanger_ready(gcmd, "VERIFY_TOOL_AT_DOCK")
+        expected = self.gcmd_tool(gcmd, self.active_tool)
+        if expected is None:
+            raise gcmd.error("VERIFY_TOOL_AT_DOCK: No tool specified and no active tool")
+        if not self.has_dock_detection:
+            return
+        toolhead = self.printer.lookup_object('toolhead')
+        reactor = self.printer.get_reactor()
+        if gcmd.get_int("ASYNC", 0) == 1:
+            if self.error_gcode is None:
+                raise gcmd.error("VERIFY_TOOL_AT_DOCK ASYNC=1 needs error_gcode to be defined")
+            def timer_handler(reactor_time) :
+                self.validate_tool_at_dock(expected, raise_error=None)
+                return reactor.NEVER
+            if self.validate_dock_tool_timer:
+                reactor.unregister_timer(self.validate_dock_tool_timer)
+            self.validate_dock_tool_timer = toolhead.register_lookahead_callback(lambda print_time:
+                                                                                 reactor.register_timer(timer_handler, reactor.monotonic() + 0.2 + max(0.0, print_time - toolhead.mcu.estimated_print_time(reactor.monotonic())) ))
+        else:
+            toolhead.wait_moves()
+            # Wait some more to allow tool sensors to update
+            reactor.pause(reactor.monotonic() + 0.2)
+            self.validate_tool_at_dock(expected, raise_error=gcmd.error)
 
     def _configure_toolhead_for_tool(self, tool):
         if self.active_tool:
@@ -782,9 +823,9 @@ class Toolchanger:
             tool = default
         return tool
 
-    def _ensure_toolchanger_ready(self, gcmd):
+    def _ensure_toolchanger_ready(self, gcmd, command_name):
         if self.status not in [STATUS_READY, STATUS_CHANGING]:
-            raise gcmd.error(f"VERIFY_TOOL_DETECTED: toolchanger not ready: status = {self.status}")
+            raise gcmd.error(f"{command_name}: toolchanger not ready: status = {self.status}")
 
 class FanSwitcher:
     def __init__(self, toolchanger, config):

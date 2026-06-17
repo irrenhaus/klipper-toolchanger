@@ -127,6 +127,10 @@ All gcode macros below have the following context available:
   #  - when triggered, the tool is absent
   #  - when not triggered, the tool is mounted
   # Note: to allow sharing a pin for both tool detection and probing, the semantics are inverted.   
+# dock_detection_pin:
+  # Pin to use for dock presence detection:
+  #  - when triggered, the tool is at the dock
+  #  - when not triggered, the tool is not at the dock
 # tool_number: 
   # Tool number to register this tool as.
   # When set, creates the T<n> macro and changes M104/M109 T<n> to target this tool.
@@ -227,6 +231,15 @@ If ASYNC=1, will return immediately and perform the check in background after al
 A verification failure will:
  - abort in-progress toolchange, put the toolchanger in `ERROR` state.
  - Run`error_gcode` if one is provided. 
+
+### VERIFY_TOOL_AT_DOCK
+`VERIFY_TOOL_AT_DOCK [TOOL=<name>] [T=<number>] [ASYNC=0]`: Check if the specified tool is at the dock.
+Does nothing if dock detection pin is not configured.
+If ASYNC=0, will wait until any queued moves are complete, causing the toolhead to come to a stop for a bit.
+If ASYNC=1, will return immediately and perform the check in background after all previous moves are finished.
+A verification failure will:
+ - abort in-progress toolchange, put the toolchanger in `ERROR` state.
+ - Run`error_gcode` if one is provided.
 
 ### ADJUST_Z_AFTER_TOOL_NOZZLE_HOME
 `ADJUST_Z_AFTER_TOOL_NOZZLE_HOME`: Adjust toolhead Z position after bed probing to account for tool Z offset.

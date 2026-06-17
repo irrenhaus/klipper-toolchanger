@@ -42,6 +42,11 @@ class Tool:
         if detect_pin_name:
             self.printer.load_object(config, 'buttons').register_buttons([detect_pin_name], self._handle_detect)
             self.detect_state = toolchanger.DETECT_PRESENT
+        dock_detect_pin_name = config.get('dock_detection_pin', None)
+        self.dock_detect_state = toolchanger.DOCK_UNAVAILABLE
+        if dock_detect_pin_name:
+            self.printer.load_object(config, 'buttons').register_buttons([dock_detect_pin_name], self._handle_dock_detect)
+            self.dock_detect_state = toolchanger.DOCK_ABSENT
         self.extruder_stepper_name = self._config_get(config, 'extruder_stepper', None)
         self.extruder = None
         self.heater = None
@@ -113,6 +118,9 @@ class Tool:
     def _handle_detect(self, eventtime, is_triggered):
         self.detect_state = toolchanger.DETECT_ABSENT if is_triggered else toolchanger.DETECT_PRESENT
         self.toolchanger.note_detect_change(self, eventtime)
+
+    def _handle_dock_detect(self, eventtime, is_triggered):
+        self.dock_detect_state = toolchanger.DOCK_PRESENT if is_triggered else toolchanger.DOCK_ABSENT
 
     def get_status(self, eventtime):
         return {**self.params,
