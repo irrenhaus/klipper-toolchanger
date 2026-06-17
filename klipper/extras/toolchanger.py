@@ -618,9 +618,9 @@ class Toolchanger:
 
     def cmd_VERIFY_TOOL_AT_DOCK(self, gcmd):
         self._ensure_toolchanger_ready(gcmd, "VERIFY_TOOL_AT_DOCK")
-        expected = self.gcmd_tool(gcmd, self.active_tool)
+        expected = self.gcmd_tool(gcmd)
         if expected is None:
-            raise gcmd.error("VERIFY_TOOL_AT_DOCK: No tool specified and no active tool")
+            raise gcmd.error("VERIFY_TOOL_AT_DOCK: No tool specified")
         if not self.has_dock_detection:
             return
         toolhead = self.printer.lookup_object('toolhead')
